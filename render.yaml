@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: stockscan
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: STOCKSCAN_JWT_SECRET
+        generateValue: true
+      - key: STOCKSCAN_DB_PATH
+        value: /tmp/stockscan.db

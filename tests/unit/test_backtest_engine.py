@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.backtest.engine import BacktestRequest, run_backtest
+from app.main import create_app
+from app.market_data.historical import parse_csv_bars
+from app.market_data.instruments import InstrumentRegistry
+from app.market_data.models import IST, OHLCVBar
+from app.scans.schema import BinaryExpr, ConstantOperand, IndicatorOperand
+
+
+def _bar(day_idx: int, o: float, h: float, l: float, c: float) -> OHLCVBar:
+    t0 = datetime(2026, 1, 1, 9, 15, tzinfo=IST) + timedelta(days=day_idx)
+    t1 = t0 + timedelta(days=1)
+    return OHLCVBar(
+        instrument_id="NSE:RELIANCE",
+        timeframe="1d",
+        start_time=t0,
+        end_time=t1,
+        open=Decimal(str(o)),
+        high=Decimal(str(h)),
+        low=Decimal(str(l)),
+        close=Decimal(str(c)),
+        volume=100_000,
+        finality="FINALIZED",
+        last_event_time=t1 - timedelta(seconds=1),
+    )
+
+
+def test_backtest_no_lookahead_next_bar_open_vs_bar_close():
+    reg = InstrumentRegistry()
+    inst = reg.get("NSE:RELIANCE")
+    assert inst is not None
+
+    # Signal CLOSE > 100 fires on bar 1 (close=105). Bar 2 opens at 110.
+    bars = [
+        _bar(0, 90, 95, 88, 92),
+        _bar(1, 95, 106, 94, 105),
+        _bar(2, 110, 115, 108, 112),
+        _bar(3, 112, 118, 111, 116),
+    ]
+    expr = BinaryExpr(op="GT", left=IndicatorOperand(indicator="CLOSE"), right=ConstantOperand(constant=100))
+
+    res_next = run_backtest(
+        scan_id="s1",
+        scan_name="Test",
+        scan_version=1,
+        expression=expr,
+        timeframe="1d",
+        bars_by_instrument={inst.instrument_id: (inst, bars)},
+        config=BacktestRequest(
+            instrument_id=inst.instrument_id,
+            timeframe="1d",
+            data_source="simulated",
+            fill_timing="next_bar_open",
+            commission_pct=0.0,
+            slippage_ticks=0,
+            stop_loss_pct=None,
+            take_profit_pct=None,
+            max_hold_bars=None,
+        ),
+    )
+    assert len(res_next.trades) == 1
+    assert res_next.trades[0].entry_price == pytest.approx(110.0)
+
+    res_close = run_backtest(
+        scan_id="s1",
+        scan_name="Test",
+        scan_version=1,
+        expression=expr,
+        timeframe="1d",
+        bars_by_instrument={inst.instrument_id: (inst, bars)},
+        config=BacktestRequest(
+            instrument_id=inst.instrument_id,
+            timeframe="1d",
+            data_source="simulated",
+            fill_timing="bar_close",
+            commission_pct=0.0,
+            slippage_ticks=0,
+            stop_loss_pct=None,
+            take_profit_pct=None,
+            max_hold_bars=None,
+        ),
+    )
+    assert len(res_close.trades) == 1
+    assert res_close.trades[0].entry_price == pytest.approx(105.0)
+
+
+def test_backtest_stop_loss_checked_conservatively_before_take_profit_and_slippage():
+    reg = InstrumentRegistry()
+    inst = reg.get("NSE:RELIANCE")
+    assert inst is not None
+
+    # Signal at bar 0 close=100 -> enters at bar 1 open=100.
+    # Bar 2 has BOTH low=90 (below 5% SL=95) AND high=120 (above 10% TP=110) -> SL wins conservatively.
+    bars = [
+        _bar(0, 95, 101, 94, 100),
+        _bar(1, 100, 102, 99, 101),
+        _bar(2, 101, 120, 90, 115),
+    ]
+    expr = BinaryExpr(op="GT", left=IndicatorOperand(indicator="CLOSE"), right=ConstantOperand(constant=99))
+    res = run_backtest(
+        scan_id="s2",
+        scan_name="SL Test",
+        scan_version=1,
+        expression=expr,
+        timeframe="1d",
+        bars_by_instrument={inst.instrument_id: (inst, bars)},
+        config=BacktestRequest(
+            instrument_id=inst.instrument_id,
+            timeframe="1d",
+            data_source="simulated",
+            fill_timing="next_bar_open",
+            commission_pct=0.1,
+            slippage_ticks=2,  # 2 * 0.05 = 0.10
+            stop_loss_pct=5.0,
+            take_profit_pct=10.0,
+            max_hold_bars=10,
+        ),
+    )
+    assert len(res.trades) == 1
+    tr = res.trades[0]
+    assert tr.entry_price == pytest.approx(100.10)  # +0.10 adverse slippage
+    assert tr.exit_reason == "STOP_LOSS"
+    assert tr.pnl < 0
+    assert res.summary.total_commission_paid > 0
+
+
+def test_csv_parser_and_backtest_api_endpoint():
+    csv_data = "\n".join(
+        [
+            "date,open,high,low,close,volume",
+            "2026-01-01,100,102,99,101,10000",
+            "2026-01-02,101,105,100,104,12000",
+            "2026-01-03,104,108,103,107,15000",
+            "2026-01-04,107,112,106,110,18000",
+            "2026-01-05,110,115,109,114,20000",
+        ]
+    )
+    parsed = parse_csv_bars("NSE:RELIANCE", "1d", csv_data)
+    assert len(parsed) == 5
+
+    app = create_app(db_path=":memory:", start_worker=False)
+    with TestClient(app) as client:
+        tok = client.post("/api/auth/demo").json()["access_token"]
+        headers = {"Authorization": f"Bearer {tok}"}
+        scans = client.get("/api/scans", headers=headers).json()
+        scan_id = scans[0]["scan_id"]
+
+        # Simulated universe/single backtest
+        r_sim = client.post(
+            f"/api/scans/{scan_id}/backtest",
+            headers=headers,
+            json={
+                "instrument_id": "NSE:RELIANCE",
+                "timeframe": "1d",
+                "data_source": "simulated",
+                "range_str": "6mo",
+            },
+        )
+        assert r_sim.status_code == 200
+        body = r_sim.json()
+        assert body["symbols_tested"] == ["RELIANCE"]
+        assert body["bars_evaluated"] >= 100
+        assert len(body["equity_curve"]) > 0
+        assert len(body["bars"]) == body["bars_evaluated"]
+
+        # CSV backtest
+        r_csv = client.post(
+            f"/api/scans/{scan_id}/backtest",
+            headers=headers,
+            json={
+                "instrument_id": "NSE:RELIANCE",
+                "timeframe": "1d",
+                "data_source": "csv",
+                "csv_content": csv_data,
+            },
+        )
+        assert r_csv.status_code == 200
+        assert r_csv.json()["bars_evaluated"] == 5
