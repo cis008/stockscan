@@ -74,7 +74,7 @@ class CandleBuilder:
     separate provisional and finalized states and cumulative-volume delta logic.
     """
 
-    def __init__(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d", "1w")) -> None:
+    def __init__(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d", "1w", "1mo")) -> None:
         self._timeframes = timeframes
         self._provisional: dict[tuple[str, Timeframe], _ProvisionalBar] = {}
         self._finalized: dict[tuple[str, Timeframe], list[OHLCVBar]] = {}

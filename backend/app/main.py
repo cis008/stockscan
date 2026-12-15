@@ -251,4 +251,5 @@ def create_app(
     return app
 
 
-app = create_app()
+if os.environ.get("STOCKSCAN_SKIP_DEFAULT_APP") != "1":
+    app = create_app()

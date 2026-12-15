@@ -248,3 +248,38 @@ def test_multitimeframe_weekly_rsi_and_seeded_chartink_scan():
         tok = client.post("/api/auth/demo").json()["access_token"]
         scans = client.get("/api/scans", headers={"Authorization": f"Bearer {tok}"}).json()
         assert any(s["scan_id"] == "scan_chartink_ema20" for s in scans)
+
+
+def test_monthly_1mo_boundary_and_backtest():
+    from app.market_data.adapters.simulated_nse import SimulatedNSEAdapter, align_ist_boundary
+
+    # Dec 15, 2026 -> [2026-12-01 09:15, 2027-01-01 09:15)
+    start_dec, end_dec = align_ist_boundary(datetime(2026, 12, 15, 14, 0, tzinfo=IST), "1mo")
+    assert start_dec == datetime(2026, 12, 1, 9, 15, tzinfo=IST)
+    assert end_dec == datetime(2027, 1, 1, 9, 15, tzinfo=IST)
+
+    reg = InstrumentRegistry()
+    inst = reg.get("NSE:RELIANCE")
+    assert inst is not None
+    adapter = SimulatedNSEAdapter(reg)
+    monthly_bars = adapter.load_historical_bars(inst.instrument_id, "1mo", limit=60)
+    assert len(monthly_bars) == 60
+    assert all(b.start_time.day == 1 for b in monthly_bars)
+
+    expr = BinaryExpr(op="GT", left=IndicatorOperand(indicator="RSI", period=14), right=ConstantOperand(constant=50))
+    res = run_backtest(
+        scan_id="s_mo",
+        scan_name="Monthly RSI",
+        scan_version=1,
+        expression=expr,
+        timeframe="1mo",
+        bars_by_instrument={inst.instrument_id: (inst, monthly_bars)},
+        config=BacktestRequest(
+            instrument_id=inst.instrument_id,
+            timeframe="1mo",
+            data_source="simulated",
+            max_hold_bars=6,
+        ),
+    )
+    assert res.timeframe == "1mo"
+    assert res.bars_evaluated == 60

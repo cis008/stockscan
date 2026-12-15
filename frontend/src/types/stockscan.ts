@@ -1,4 +1,4 @@
-export type Timeframe = "1m" | "5m" | "15m" | "1d" | "1w";
+export type Timeframe = "1m" | "5m" | "15m" | "1d" | "1w" | "1mo";
 export type EvaluationMode = "intrabar" | "candle_close";
 export type ScanStatus = "DISABLED" | "STARTING" | "ACTIVE" | "PAUSED" | "STALE" | "ERROR" | "DELETED";
 export type MatchState = "ENTERED" | "STILL_MATCHING" | "EXITED" | "RE-ENTERED" | "INVALIDATED";

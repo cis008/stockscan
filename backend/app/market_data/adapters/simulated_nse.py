@@ -18,6 +18,7 @@ TIMEFRAME_MINUTES: dict[Timeframe, int] = {
     "15m": 15,
     "1d": 1440,
     "1w": 10080,
+    "1mo": 43200,
 }
 
 
@@ -25,9 +26,20 @@ def align_ist_boundary(dt: datetime, timeframe: Timeframe) -> tuple[datetime, da
     """
     Compute [start_time, end_time) in Asia/Kolkata.
     Intraday bars align to minute multiples; daily bars align to 09:15 IST;
-    weekly bars align to Monday 09:15 IST -> next Monday 09:15 IST.
+    weekly bars align to Monday 09:15 IST; monthly bars align to 1st of month 09:15 IST.
     """
     ist_dt = dt.astimezone(IST)
+    if timeframe == "1mo":
+        day_start = ist_dt.replace(hour=9, minute=15, second=0, microsecond=0)
+        if ist_dt < day_start:
+            day_start = day_start - timedelta(days=1)
+        month_start = day_start.replace(day=1)
+        if month_start.month == 12:
+            month_end = month_start.replace(year=month_start.year + 1, month=1)
+        else:
+            month_end = month_start.replace(month=month_start.month + 1)
+        return month_start, month_end
+
     if timeframe == "1w":
         day_start = ist_dt.replace(hour=9, minute=15, second=0, microsecond=0)
         if ist_dt < day_start:
@@ -141,16 +153,27 @@ class SimulatedNSEAdapter(MarketDataAdapter):
         # Deterministic per-instrument/timeframe seed so historical bars are stable across calls
         local_rng = random.Random(f"{inst.token}:{timeframe}:hist")
         now_start, _ = align_ist_boundary(self._anchor_time, timeframe)
-        if timeframe == "1w":
+        if timeframe == "1mo":
+            step_delta = timedelta(days=30)
+        elif timeframe == "1w":
             step_delta = timedelta(days=7)
         elif timeframe == "1d":
             step_delta = timedelta(days=1)
         else:
             step_delta = timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
 
-        # Build deterministic timestamps: skip weekends for 1d bars so 252 bars ≈ 1 trading year
+        # Build deterministic timestamps: skip weekends for 1d bars, exact 1st-of-month for 1mo
         bar_starts: list[datetime] = []
-        if timeframe == "1d":
+        if timeframe == "1mo":
+            cursor = now_start.replace(day=1)
+            for _ in range(limit):
+                if cursor.month == 1:
+                    cursor = cursor.replace(year=cursor.year - 1, month=12)
+                else:
+                    cursor = cursor.replace(month=cursor.month - 1)
+                bar_starts.append(cursor)
+            bar_starts.reverse()
+        elif timeframe == "1d":
             cursor = now_start - timedelta(days=1)
             while len(bar_starts) < limit:
                 if cursor.weekday() < 5:

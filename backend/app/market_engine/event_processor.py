@@ -72,7 +72,7 @@ class EventProcessor:
         # Register core bar fields so snapshots always expose price/volume
         for base in ("CLOSE", "OPEN", "HIGH", "LOW", "VOLUME", "LTP"):
             spec = IndicatorSpec(name=base)
-            for tf in ("1m", "5m", "15m", "1d", "1w"):
+            for tf in ("1m", "5m", "15m", "1d", "1w", "1mo"):
                 self.indicator_engine.register_spec(spec, tf)  # type: ignore[arg-type]
 
     def ensure_warmed_up(self, instrument_id: str, timeframe: Timeframe) -> None:
@@ -103,7 +103,7 @@ class EventProcessor:
                 )
         self._warmed_pairs.add(key)
 
-    def warmup_from_adapter(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d", "1w")) -> None:
+    def warmup_from_adapter(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d", "1w", "1mo")) -> None:
         """Seed core liquid universe at startup; additional equities warm up lazily on demand."""
         core = self.registry.get_universe("NSE_CASH_LIQUID") or self.registry.list_all()[:50]
         for inst in core:

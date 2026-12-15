@@ -59,8 +59,8 @@ async def fetch_yahoo_nse_bars(
         "10y": 3653,
         "max": 7305,
     }
-    yf_interval = "1wk" if timeframe == "1w" else timeframe
-    if timeframe in ("1d", "1w") and effective_range in daily_days_map:
+    yf_interval = "1wk" if timeframe == "1w" else "1mo" if timeframe == "1mo" else timeframe
+    if timeframe in ("1d", "1w", "1mo") and effective_range in daily_days_map:
         p2 = int(time.time())
         p1 = p2 - daily_days_map[effective_range] * 86400
         params: dict[str, str | int] = {"interval": yf_interval, "period1": p1, "period2": p2}
@@ -90,7 +90,9 @@ async def fetch_yahoo_nse_bars(
     volumes = quote.get("volume") or []
 
     step = (
-        timedelta(days=7)
+        timedelta(days=30)
+        if timeframe == "1mo"
+        else timedelta(days=7)
         if timeframe == "1w"
         else timedelta(days=1)
         if timeframe == "1d"
@@ -107,7 +109,7 @@ async def fetch_yahoo_nse_bars(
             continue
         v_raw = volumes[idx] if idx < len(volumes) and volumes[idx] is not None else 0
         dt_start = datetime.fromtimestamp(int(ts), tz=IST)
-        if timeframe in ("1d", "1w"):
+        if timeframe in ("1d", "1w", "1mo"):
             dt_start = dt_start.replace(hour=9, minute=15, second=0, microsecond=0)
         if dt_start in seen_starts:
             continue
@@ -149,7 +151,15 @@ def parse_csv_bars(
     if not time_col:
         raise ValueError("CSV missing date/time/timestamp column")
 
-    step = timedelta(days=1) if timeframe == "1d" else timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
+    step = (
+        timedelta(days=30)
+        if timeframe == "1mo"
+        else timedelta(days=7)
+        if timeframe == "1w"
+        else timedelta(days=1)
+        if timeframe == "1d"
+        else timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
+    )
     bars: list[OHLCVBar] = []
     for row in reader:
         t_raw = (row.get(time_col) or "").strip()
@@ -192,7 +202,20 @@ def load_simulated_backtest_bars(
     timeframe: Timeframe,
     range_str: str = "1y",
 ) -> list[OHLCVBar]:
-    if timeframe == "1d":
+    if timeframe == "1mo":
+        limit_by_range = {
+            "5d": 3,
+            "1mo": 6,
+            "3mo": 12,
+            "6mo": 18,
+            "1y": 24,
+            "2y": 36,
+            "3y": 48,
+            "5y": 60,
+            "10y": 120,
+            "max": 240,
+        }
+    elif timeframe == "1d":
         limit_by_range = {
             "5d": 10,
             "1mo": 22,

@@ -186,6 +186,8 @@ class _HigherTfAggregator:
 
 
 def _periods_per_year(tf: Timeframe) -> float:
+    if tf == "1mo":
+        return 12.0
     if tf == "1w":
         return 52.0
     if tf == "1d":

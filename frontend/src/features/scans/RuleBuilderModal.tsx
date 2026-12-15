@@ -116,6 +116,7 @@ function OperandEditor({
             <option value="15m">15m</option>
             <option value="1d">1d</option>
             <option value="1w">1w</option>
+            <option value="1mo">1mo</option>
           </select>
           {operand.indicator.startsWith("MACD") ? (
             <div className="macd-params">
@@ -529,6 +530,7 @@ export function RuleBuilderModal({ universes, universeCounts, editingScan, onClo
                 <option value="15m">15m</option>
                 <option value="1d">1d</option>
                 <option value="1w">1w</option>
+                <option value="1mo">1mo (Monthly)</option>
               </select>
             </label>
             <label>
