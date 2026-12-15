@@ -36,8 +36,15 @@ export function ResultsTable({
     );
   }
 
+  const visibleMatches = matches.slice(0, 250);
+
   return (
     <div className="table-wrap">
+      {matches.length > visibleMatches.length && (
+        <div className="muted-xs" style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+          Showing first {visibleMatches.length} of {matches.length.toLocaleString("en-IN")} active matches.
+        </div>
+      )}
       <table className="results-table">
         <thead>
           <tr>
@@ -53,7 +60,7 @@ export function ResultsTable({
           </tr>
         </thead>
         <tbody>
-          {matches.map((m) => {
+          {visibleMatches.map((m) => {
             const isSelected = m.instrument_id === selectedInstrumentId;
             const indicatorEntries = Object.entries(m.indicator_values).filter(
               ([k]) => k !== "CLOSE" && k !== "VOLUME"

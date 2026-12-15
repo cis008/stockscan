@@ -775,22 +775,36 @@ class IndicatorEngine:
 
     def __init__(self) -> None:
         self._specs: dict[str, IndicatorSpec] = {}
+        self._specs_by_tf: dict[Timeframe, dict[str, IndicatorSpec]] = {}
         self._states: dict[tuple[str, Timeframe, str], _BaseSeriesState] = {}
         self._latest_snapshots: dict[tuple[str, Timeframe], dict[str, IndicatorSnapshot]] = {}
         self._finalized_bars_cache: dict[tuple[str, Timeframe], list[OHLCVBar]] = {}
         self._latest_provisional: dict[tuple[str, Timeframe], OHLCVBar] = {}
 
-    def register_spec(self, spec: IndicatorSpec) -> None:
-        """Ensure an indicator spec is tracked and warmed up for any cached bars."""
-        if spec.key in self._specs:
-            return
+    def register_spec(self, spec: IndicatorSpec, timeframe: Timeframe | None = None) -> None:
+        """Ensure an indicator spec is tracked and warmed up for relevant cached bars."""
+        is_new_global = spec.key not in self._specs
         self._specs[spec.key] = spec
-        # Warm up for any already-known (instrument, timeframe) bar histories
+        if timeframe is not None:
+            tf_map = self._specs_by_tf.setdefault(timeframe, {})
+            is_new_for_tf = spec.key not in tf_map
+            tf_map[spec.key] = spec
+            if not is_new_for_tf:
+                return
+        elif not is_new_global:
+            return
+
+        # Warm up only for relevant (instrument, timeframe) bar histories missing this spec
         for (inst_id, tf), bars in self._finalized_bars_cache.items():
+            if timeframe is not None and tf != timeframe:
+                continue
+            s_key = (inst_id, tf, spec.key)
+            if s_key in self._states:
+                continue
             state = _create_state(spec)
             for b in bars:
                 state.apply_finalized(b)
-            self._states[(inst_id, tf, spec.key)] = state
+            self._states[s_key] = state
             prov = self._latest_provisional.get((inst_id, tf))
             snaps = self._latest_snapshots.setdefault((inst_id, tf), {})
             snaps[spec.key] = state.snapshot(prov)
@@ -804,8 +818,9 @@ class IndicatorEngine:
         key = (instrument_id, timeframe)
         sorted_bars = sorted((b for b in bars if b.finality == "FINALIZED"), key=lambda b: b.start_time)
         self._finalized_bars_cache[key] = sorted_bars[-500:]
+        target_specs = self._specs_by_tf.get(timeframe) or self._specs
         out: dict[str, IndicatorSnapshot] = {}
-        for spec_key, spec in self._specs.items():
+        for spec_key, spec in target_specs.items():
             state = _create_state(spec)
             for b in sorted_bars:
                 state.apply_finalized(b)
@@ -815,9 +830,10 @@ class IndicatorEngine:
         return out
 
     def update(self, bar: OHLCVBar) -> dict[str, IndicatorSnapshot]:
-        """Update all registered indicators for (bar.instrument_id, bar.timeframe)."""
+        """Update registered indicators for (bar.instrument_id, bar.timeframe)."""
         pair = (bar.instrument_id, bar.timeframe)
         out: dict[str, IndicatorSnapshot] = {}
+        target_specs = self._specs_by_tf.get(bar.timeframe) or self._specs
 
         if bar.finality == "FINALIZED":
             hist = self._finalized_bars_cache.setdefault(pair, [])
@@ -825,7 +841,7 @@ class IndicatorEngine:
             if len(hist) > 500:
                 del hist[: len(hist) - 500]
             self._latest_provisional.pop(pair, None)
-            for spec_key, spec in self._specs.items():
+            for spec_key, spec in target_specs.items():
                 s_key = (bar.instrument_id, bar.timeframe, spec_key)
                 state = self._states.get(s_key)
                 if state is None:
@@ -835,7 +851,7 @@ class IndicatorEngine:
                 out[spec_key] = state.snapshot(None)
         else:
             self._latest_provisional[pair] = bar
-            for spec_key, spec in self._specs.items():
+            for spec_key, spec in target_specs.items():
                 s_key = (bar.instrument_id, bar.timeframe, spec_key)
                 state = self._states.get(s_key)
                 if state is None:

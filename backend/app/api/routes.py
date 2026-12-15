@@ -233,7 +233,7 @@ def build_router(state: Any) -> APIRouter:
             target_instruments: list[Instrument] = [inst]
         else:
             pool = state.registry.get_universe(scan.universe)
-            cap = 15 if req.data_source == "yahoo_nse" else 40
+            cap = 25 if req.data_source == "yahoo_nse" else 200
             target_instruments = pool[:cap]
 
         if not target_instruments:

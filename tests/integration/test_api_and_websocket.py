@@ -173,7 +173,8 @@ def test_feed_worker_live_pipeline_and_disconnect_recovery():
         d = r_disc.json()
         assert d["feed_connected"] is False
         assert d["feed_disconnects"] >= 1
-        assert d["stale_instrument_count"] == 12
+        assert d["stale_instrument_count"] >= 12
+        assert d["stale_instrument_count"] == len(app.state.stockscan.processor._quotes)
 
         # Reconnect -> feed resumes processing new ticks
         r_rec = client.post("/api/feed/reconnect", headers=headers)

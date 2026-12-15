@@ -443,10 +443,19 @@ function NodeEditor({
   );
 }
 
+const UNIVERSE_ORDER = ["NSE_ALL_EQ", "NIFTY_50", "NSE_ALL_LISTED", "NSE_CASH_LIQUID", "BANKING_IT"];
+
 export function RuleBuilderModal({ universes, universeCounts, editingScan, onClose, onSave }: RuleBuilderModalProps) {
+  const orderedUniverses = [...universes].sort((a, b) => {
+    const ia = UNIVERSE_ORDER.indexOf(a);
+    const ib = UNIVERSE_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
   const [name, setName] = useState(editingScan?.name ?? "New Intraday Scan");
   const [description, setDescription] = useState(editingScan?.description ?? "");
-  const [universe, setUniverse] = useState(editingScan?.universe ?? universes[0] ?? "NSE_CASH_LIQUID");
+  const [universe, setUniverse] = useState(
+    editingScan?.universe ?? (orderedUniverses.includes("NSE_ALL_EQ") ? "NSE_ALL_EQ" : orderedUniverses[0] ?? "NSE_ALL_EQ")
+  );
   const [timeframe, setTimeframe] = useState<Timeframe>(editingScan?.timeframe ?? "1m");
   const [evaluation, setEvaluation] = useState<EvaluationMode>(editingScan?.evaluation ?? "intrabar");
   const [expression, setExpression] = useState<ExpressionNode>(
@@ -505,7 +514,7 @@ export function RuleBuilderModal({ universes, universeCounts, editingScan, onClo
             <label>
               <span>Universe</span>
               <select value={universe} onChange={(e) => setUniverse(e.target.value)}>
-                {universes.map((u) => (
+                {orderedUniverses.map((u) => (
                   <option key={u} value={u}>
                     {u} {universeCounts[u] ? `(${universeCounts[u].toLocaleString("en-IN")} stocks)` : ""}
                   </option>

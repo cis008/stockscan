@@ -56,6 +56,8 @@ def align_ist_boundary(dt: datetime, timeframe: Timeframe) -> tuple[datetime, da
 
 
 def round_to_tick(price: float, tick_size: Decimal = Decimal("0.05")) -> Decimal:
+    if tick_size == Decimal("0.05"):
+        return Decimal(f"{round(price * 20.0) * 0.05:.2f}")
     step = float(tick_size)
     rounded = round(price / step) * step
     return Decimal(str(rounded)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -175,7 +177,7 @@ class SimulatedNSEAdapter(MarketDataAdapter):
             vol = local_rng.randint(15_000, 120_000)
 
             bars.append(
-                OHLCVBar(
+                OHLCVBar.model_construct(
                     instrument_id=instrument_id,
                     timeframe=timeframe,
                     start_time=bar_start,
@@ -187,6 +189,7 @@ class SimulatedNSEAdapter(MarketDataAdapter):
                     volume=vol,
                     finality="FINALIZED",
                     last_event_time=bar_end - timedelta(seconds=1),
+                    last_sequence=None,
                 )
             )
             price = close_p

@@ -71,7 +71,9 @@ class EventProcessor:
 
         # Register core bar fields so snapshots always expose price/volume
         for base in ("CLOSE", "OPEN", "HIGH", "LOW", "VOLUME", "LTP"):
-            self.indicator_engine.register_spec(IndicatorSpec(name=base))
+            spec = IndicatorSpec(name=base)
+            for tf in ("1m", "5m", "15m", "1d", "1w"):
+                self.indicator_engine.register_spec(spec, tf)  # type: ignore[arg-type]
 
     def ensure_warmed_up(self, instrument_id: str, timeframe: Timeframe) -> None:
         """Lazily seed historical finalized bars for (instrument_id, timeframe) on demand."""
@@ -140,8 +142,12 @@ class EventProcessor:
         self._scans[scan.scan_id] = scan
         compiled = compile_scan(scan.scan_id, scan.expression)
         self._compiled[scan.scan_id] = compiled
-        for spec in compiled.required_specs:
-            self.indicator_engine.register_spec(spec)
+        spec_by_key = {s.key: s for s in compiled.required_specs}
+        for tf_override, spec_keys in compiled.specs_by_timeframe.items():
+            target_tf = tf_override or scan.timeframe
+            for sk in spec_keys:
+                if sk in spec_by_key:
+                    self.indicator_engine.register_spec(spec_by_key[sk], target_tf)
 
         if scan.status == "ACTIVE":
             inst_ids = self.registry.universe_ids(scan.universe)
@@ -168,6 +174,7 @@ class EventProcessor:
 
     def _evaluate_scan_warmup(self, scan: ScanDefinition) -> list[MatchTransition]:
         transitions: list[MatchTransition] = []
+        new_records: list[MatchRecord] = []
         now = datetime.now(IST)
         for inst in self.registry.get_universe(scan.universe):
             self.ensure_warmed_up(inst.instrument_id, scan.timeframe)
@@ -190,8 +197,10 @@ class EventProcessor:
                 observed_at=now,
             )
             if transition.emitted and transition.record is not None:
-                self.storage.record_match(transition.record)
+                new_records.append(transition.record)
                 transitions.append(transition)
+        if new_records:
+            self.storage.record_matches_batch(new_records)
         return transitions
 
     def get_scan_snapshot(self, scan_id: str) -> dict[str, Any] | None:

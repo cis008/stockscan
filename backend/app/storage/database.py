@@ -317,6 +317,47 @@ class StorageRepository:
 
     # --- Matches & Audit ---
 
+    def record_matches_batch(self, records: list[MatchRecord]) -> int:
+        if not records:
+            return 0
+        rows = [
+            (
+                uuid.uuid4().hex,
+                r.scan_id,
+                r.scan_version,
+                r.user_id,
+                r.instrument_id,
+                r.symbol,
+                r.timeframe,
+                r.state,
+                r.event_key,
+                r.idempotency_key,
+                r.ltp,
+                r.volume,
+                json.dumps(r.indicator_values),
+                r.reason,
+                r.evaluation_mode,
+                r.finality,
+                r.vendor_timestamp.isoformat(),
+                r.observed_at.isoformat(),
+            )
+            for r in records
+        ]
+        with self._lock:
+            cur = self._conn.executemany(
+                """
+                INSERT OR IGNORE INTO scan_matches (
+                    id, scan_id, version, user_id, instrument_id, symbol, timeframe,
+                    state, event_key, idempotency_key, ltp, volume,
+                    indicator_values_json, reason, evaluation_mode, finality,
+                    vendor_timestamp, observed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+            return cur.rowcount
+
     def record_match(self, record: MatchRecord) -> bool:
         """Persist match record idempotently. Returns True if newly inserted, False if duplicate."""
         with self._lock:
