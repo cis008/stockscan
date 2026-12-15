@@ -101,12 +101,23 @@ class EventProcessor:
                 )
         self._warmed_pairs.add(key)
 
-    def warmup_from_adapter(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d")) -> None:
+    def warmup_from_adapter(self, timeframes: tuple[Timeframe, ...] = ("1m", "5m", "15m", "1d", "1w")) -> None:
         """Seed core liquid universe at startup; additional equities warm up lazily on demand."""
         core = self.registry.get_universe("NSE_CASH_LIQUID") or self.registry.list_all()[:50]
         for inst in core:
             for tf in timeframes:
                 self.ensure_warmed_up(inst.instrument_id, tf)
+
+    def _merged_snapshots(self, scan: ScanDefinition, instrument_id: str) -> dict[str, Any]:
+        snaps = self.indicator_engine.get_snapshots(instrument_id, scan.timeframe)
+        compiled = self._compiled.get(scan.scan_id)
+        if compiled and compiled.extra_timeframes:
+            for tf in compiled.extra_timeframes:
+                self.ensure_warmed_up(instrument_id, tf)
+                extra = self.indicator_engine.get_snapshots(instrument_id, tf)
+                for k, v in extra.items():
+                    snaps[f"{k}@{tf}"] = v
+        return snaps
 
     def _sync_adapter_active_pool(self) -> None:
         if not hasattr(self.adapter, "set_active_instruments"):
@@ -163,7 +174,7 @@ class EventProcessor:
             bar = self.candle_builder.get_latest_bar(inst.instrument_id, scan.timeframe, include_provisional=True)
             if bar is None:
                 continue
-            snaps = self.indicator_engine.get_snapshots(inst.instrument_id, scan.timeframe)
+            snaps = self._merged_snapshots(scan, inst.instrument_id)
             res = self.evaluator.evaluate(
                 scan_id=scan.scan_id,
                 scan_version=scan.version,
@@ -296,23 +307,35 @@ class EventProcessor:
                 scan = self._scans.get(scan_id)
                 if scan is None or scan.status != "ACTIVE":
                     continue
-                if scan.evaluation == "candle_close" and changed_bar.finality != "FINALIZED":
+                target_bar = (
+                    changed_bar
+                    if changed_bar.timeframe == scan.timeframe
+                    else self.candle_builder.get_latest_bar(event.instrument_id, scan.timeframe, include_provisional=True)
+                )
+                if target_bar is None:
+                    continue
+                if scan.evaluation == "candle_close" and target_bar.finality != "FINALIZED":
                     continue
 
                 eval_start = time.perf_counter()
+                eval_snaps = (
+                    self._merged_snapshots(scan, event.instrument_id)
+                    if (self._compiled.get(scan_id) and self._compiled[scan_id].extra_timeframes)
+                    else changed_snaps
+                )
                 eval_res = self.evaluator.evaluate(
                     scan_id=scan.scan_id,
                     scan_version=scan.version,
                     instrument_id=event.instrument_id,
                     expression=scan.expression,
-                    snapshots=changed_snaps,
+                    snapshots=eval_snaps,
                 )
                 self.metrics.record_scan_eval_ms((time.perf_counter() - eval_start) * 1000.0)
 
                 transition = self.match_manager.apply_idempotently(
                     scan=scan,
                     symbol=inst.symbol,
-                    bar=changed_bar,
+                    bar=target_bar,
                     eval_result=eval_res,
                     observed_at=observed_now,
                 )

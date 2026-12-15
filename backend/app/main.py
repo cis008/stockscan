@@ -120,6 +120,52 @@ def _seed_defaults(storage: StorageRepository) -> None:
             ),
             scan_id="scan_macd_5m",
         )
+    if storage.get_user_by_email("demo@stockscan.in") is not None and storage.get_scan("scan_chartink_ema20") is None:
+        storage.create_scan(
+            "usr_demo",
+            ScanCreateRequest(
+                name="Chartink EMA/SMA 20 Multi-TF Cross",
+                description=(
+                    "Daily Close x> EMA(20), Close x> SMA(20), EMA(20) x> SMA(20), "
+                    "Weekly RSI(14) > 60 & Daily RSI(14) > 60 (NSE_CASH_LIQUID large-cap >₹2000 Cr proxy)."
+                ),
+                universe="NSE_CASH_LIQUID",
+                timeframe="1d",
+                evaluation="candle_close",
+                expression=GroupExpr(
+                    op="AND",
+                    children=[
+                        BinaryExpr(
+                            op="CROSS_ABOVE",
+                            left=IndicatorOperand(indicator="CLOSE"),
+                            right=IndicatorOperand(indicator="EMA", period=20),
+                        ),
+                        BinaryExpr(
+                            op="CROSS_ABOVE",
+                            left=IndicatorOperand(indicator="CLOSE"),
+                            right=IndicatorOperand(indicator="SMA", period=20),
+                        ),
+                        BinaryExpr(
+                            op="CROSS_ABOVE",
+                            left=IndicatorOperand(indicator="EMA", period=20),
+                            right=IndicatorOperand(indicator="SMA", period=20),
+                        ),
+                        BinaryExpr(
+                            op="GT",
+                            left=IndicatorOperand(indicator="RSI", period=14, timeframe="1w"),
+                            right=ConstantOperand(constant=60.0),
+                        ),
+                        BinaryExpr(
+                            op="GT",
+                            left=IndicatorOperand(indicator="RSI", period=14),
+                            right=ConstantOperand(constant=60.0),
+                        ),
+                    ],
+                ),
+                enabled=True,
+            ),
+            scan_id="scan_chartink_ema20",
+        )
 
 
 def create_app(

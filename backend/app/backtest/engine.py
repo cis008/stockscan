@@ -7,9 +7,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.market_data.adapters.simulated_nse import align_ist_boundary
 from app.market_data.instruments import Instrument
 from app.market_data.models import OHLCVBar, Timeframe
-from app.market_engine.indicators.engine import IndicatorEngine
+from app.market_engine.indicators.engine import IndicatorEngine, IndicatorSnapshot
 from app.scans.compiler import compile_scan
 from app.scans.evaluator import ScanEvaluator
 from app.scans.schema import ExpressionNode
@@ -124,7 +125,69 @@ class _PendingOrder:
     exit_reason: str = ""
 
 
+@dataclass
+class _HigherTfAggregator:
+    """Aggregates lower-timeframe finalized bars into higher-timeframe bars without look-ahead."""
+
+    timeframe: Timeframe
+    current: OHLCVBar | None = None
+
+    def push_bar(self, bar: OHLCVBar) -> list[OHLCVBar]:
+        start_t, end_t = align_ist_boundary(bar.start_time, self.timeframe)
+        out: list[OHLCVBar] = []
+        if self.current is None:
+            self.current = OHLCVBar(
+                instrument_id=bar.instrument_id,
+                timeframe=self.timeframe,
+                start_time=start_t,
+                end_time=end_t,
+                open=bar.open,
+                high=bar.high,
+                low=bar.low,
+                close=bar.close,
+                volume=bar.volume,
+                finality="PROVISIONAL",
+                last_event_time=bar.last_event_time,
+            )
+            out.append(self.current)
+        elif start_t == self.current.start_time:
+            self.current = OHLCVBar(
+                instrument_id=bar.instrument_id,
+                timeframe=self.timeframe,
+                start_time=self.current.start_time,
+                end_time=self.current.end_time,
+                open=self.current.open,
+                high=max(self.current.high, bar.high),
+                low=min(self.current.low, bar.low),
+                close=bar.close,
+                volume=self.current.volume + bar.volume,
+                finality="PROVISIONAL",
+                last_event_time=bar.last_event_time,
+            )
+            out.append(self.current)
+        else:
+            finalized = self.current.model_copy(update={"finality": "FINALIZED"})
+            out.append(finalized)
+            self.current = OHLCVBar(
+                instrument_id=bar.instrument_id,
+                timeframe=self.timeframe,
+                start_time=start_t,
+                end_time=end_t,
+                open=bar.open,
+                high=bar.high,
+                low=bar.low,
+                close=bar.close,
+                volume=bar.volume,
+                finality="PROVISIONAL",
+                last_event_time=bar.last_event_time,
+            )
+            out.append(self.current)
+        return out
+
+
 def _periods_per_year(tf: Timeframe) -> float:
+    if tf == "1w":
+        return 52.0
     if tf == "1d":
         return 252.0
     if tf == "15m":
@@ -150,6 +213,7 @@ def run_backtest(
     """
     compiled = compile_scan(scan_id, expression)
     ind_engines: dict[str, IndicatorEngine] = {}
+    extra_engines: dict[tuple[str, Timeframe], tuple[_HigherTfAggregator, IndicatorEngine]] = {}
     evaluators: dict[str, ScanEvaluator] = {}
     timeline_map: dict[datetime, list[tuple[Instrument, OHLCVBar]]] = {}
 
@@ -162,6 +226,12 @@ def run_backtest(
         for spec in compiled.required_specs:
             eng.register_spec(spec)
         ind_engines[inst_id] = eng
+        for extra_tf in compiled.extra_timeframes:
+            if extra_tf != timeframe:
+                ex_eng = IndicatorEngine()
+                for spec in compiled.required_specs:
+                    ex_eng.register_spec(spec)
+                extra_engines[(inst_id, extra_tf)] = (_HigherTfAggregator(extra_tf), ex_eng)
         evaluators[inst_id] = ScanEvaluator()
         for b in bars:
             timeline_map.setdefault(b.start_time, []).append((inst, b))
@@ -306,7 +376,19 @@ def run_backtest(
         for inst, bar in slice_items:
             iid = inst.instrument_id
             last_close[iid] = float(bar.close)
-            snaps = ind_engines[iid].update(bar)
+            snaps: dict[str, IndicatorSnapshot] = dict(ind_engines[iid].update(bar))
+            for extra_tf in compiled.extra_timeframes:
+                if extra_tf == timeframe:
+                    for k, v in list(snaps.items()):
+                        snaps[f"{k}@{extra_tf}"] = v
+                elif (iid, extra_tf) in extra_engines:
+                    agg, ex_eng = extra_engines[(iid, extra_tf)]
+                    ex_snaps: dict[str, IndicatorSnapshot] = {}
+                    for hbar in agg.push_bar(bar):
+                        ex_snaps = ex_eng.update(hbar)
+                    for k, v in ex_snaps.items():
+                        snaps[f"{k}@{extra_tf}"] = v
+
             ev_res = evaluators[iid].evaluate(
                 scan_id=scan_id,
                 scan_version=scan_version,

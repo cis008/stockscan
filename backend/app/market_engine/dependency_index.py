@@ -25,10 +25,12 @@ class DependencyIndex:
         self.unregister_scan(scan_id)
         keys: list[tuple[str, Timeframe, str]] = []
         for inst_id in instrument_ids:
-            for spec_key in compiled.spec_keys:
-                k = (inst_id, timeframe, spec_key)
-                self._index.setdefault(k, set()).add(scan_id)
-                keys.append(k)
+            for tf_override, spec_keys in compiled.specs_by_timeframe.items():
+                effective_tf = tf_override or timeframe
+                for spec_key in spec_keys:
+                    k = (inst_id, effective_tf, spec_key)
+                    self._index.setdefault(k, set()).add(scan_id)
+                    keys.append(k)
         self._scan_keys[scan_id] = keys
 
     def unregister_scan(self, scan_id: str) -> None:

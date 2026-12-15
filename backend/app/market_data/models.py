@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 IST = ZoneInfo("Asia/Kolkata")
 
 EventType = Literal["trade", "quote", "snapshot", "heartbeat"]
-Timeframe = Literal["1m", "5m", "15m", "1d"]
+Timeframe = Literal["1m", "5m", "15m", "1d", "1w"]
 BarFinality = Literal["PROVISIONAL", "FINALIZED"]
 
 

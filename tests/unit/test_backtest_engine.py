@@ -183,3 +183,68 @@ def test_csv_parser_and_backtest_api_endpoint():
         )
         assert r_csv.status_code == 200
         assert r_csv.json()["bars_evaluated"] == 5
+
+
+def test_multitimeframe_weekly_rsi_and_seeded_chartink_scan():
+    from app.scans.schema import GroupExpr
+
+    reg = InstrumentRegistry()
+    inst = reg.get("NSE:RELIANCE")
+    assert inst is not None
+
+    # 120 rising weekday bars (~24 weeks) -> warms up both 1d EMA/SMA(20) and 1w RSI(14)
+    bars: list[OHLCVBar] = []
+    d = 0
+    idx = 0
+    while len(bars) < 120:
+        t0 = datetime(2026, 1, 5, 9, 15, tzinfo=IST) + timedelta(days=d)
+        d += 1
+        if t0.weekday() >= 5:
+            continue
+        px = 100.0 + idx * 1.5
+        bars.append(
+            OHLCVBar(
+                instrument_id="NSE:RELIANCE",
+                timeframe="1d",
+                start_time=t0,
+                end_time=t0 + timedelta(days=1),
+                open=Decimal(str(px)),
+                high=Decimal(str(px + 1)),
+                low=Decimal(str(px - 0.5)),
+                close=Decimal(str(px + 0.5)),
+                volume=100_000,
+                finality="FINALIZED",
+                last_event_time=t0 + timedelta(hours=6),
+            )
+        )
+        idx += 1
+
+    expr = GroupExpr(
+        op="AND",
+        children=[
+            BinaryExpr(op="GT", left=IndicatorOperand(indicator="RSI", period=14, timeframe="1w"), right=ConstantOperand(constant=60)),
+            BinaryExpr(op="GT", left=IndicatorOperand(indicator="RSI", period=14), right=ConstantOperand(constant=60)),
+        ],
+    )
+    res = run_backtest(
+        scan_id="s_mtf",
+        scan_name="Multi-TF",
+        scan_version=1,
+        expression=expr,
+        timeframe="1d",
+        bars_by_instrument={inst.instrument_id: (inst, bars)},
+        config=BacktestRequest(
+            instrument_id=inst.instrument_id,
+            timeframe="1d",
+            data_source="simulated",
+            max_hold_bars=10,
+        ),
+    )
+    assert res.summary.total_trades >= 1
+
+    # Verify seeded Chartink scan exists on demo user
+    app = create_app(db_path=":memory:", start_worker=False)
+    with TestClient(app) as client:
+        tok = client.post("/api/auth/demo").json()["access_token"]
+        scans = client.get("/api/scans", headers={"Authorization": f"Bearer {tok}"}).json()
+        assert any(s["scan_id"] == "scan_chartink_ema20" for s in scans)

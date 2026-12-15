@@ -10,7 +10,7 @@ interface CandlestickPanelProps {
   onTimeframeChange: (tf: Timeframe) => void;
 }
 
-const TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1d"];
+const TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1d", "1w"];
 
 export function CandlestickPanel({ instrumentId, timeframe, onTimeframeChange }: CandlestickPanelProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -104,7 +104,7 @@ export function CandlestickPanel({ instrumentId, timeframe, onTimeframeChange }:
     let active = true;
     const load = async () => {
       try {
-        const useYahoo = timeframe === "1d";
+        const useYahoo = timeframe === "1d" || timeframe === "1w";
         const res = await api.getBars(
           instrumentId,
           timeframe,
@@ -149,7 +149,7 @@ export function CandlestickPanel({ instrumentId, timeframe, onTimeframeChange }:
     };
 
     load();
-    if (timeframe === "1d") {
+    if (timeframe === "1d" || timeframe === "1w") {
       return () => {
         active = false;
       };

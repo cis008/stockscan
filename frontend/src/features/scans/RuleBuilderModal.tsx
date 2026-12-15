@@ -90,6 +90,7 @@ function OperandEditor({
                 fast_period: operand.fast_period ?? 12,
                 slow_period: operand.slow_period ?? 26,
                 signal_period: operand.signal_period ?? 9,
+                timeframe: operand.timeframe,
               })
             }
           >
@@ -98,6 +99,23 @@ function OperandEditor({
                 {ind}
               </option>
             ))}
+          </select>
+          <select
+            title="Optional timeframe override (e.g., Weekly RSI inside Daily scan)"
+            value={operand.timeframe ?? ""}
+            onChange={(e) =>
+              onChange({
+                ...operand,
+                timeframe: e.target.value ? (e.target.value as Timeframe) : undefined,
+              })
+            }
+          >
+            <option value="">Scan TF</option>
+            <option value="1m">1m</option>
+            <option value="5m">5m</option>
+            <option value="15m">15m</option>
+            <option value="1d">1d</option>
+            <option value="1w">1w</option>
           </select>
           {operand.indicator.startsWith("MACD") ? (
             <div className="macd-params">
@@ -501,6 +519,7 @@ export function RuleBuilderModal({ universes, universeCounts, editingScan, onClo
                 <option value="5m">5m</option>
                 <option value="15m">15m</option>
                 <option value="1d">1d</option>
+                <option value="1w">1w</option>
               </select>
             </label>
             <label>

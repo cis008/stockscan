@@ -60,12 +60,13 @@ class ScanEvaluator:
                 return op.constant, op.constant, None, str(op.constant)
             spec = operand_to_spec(op)
             assert spec is not None
-            snap = snapshots.get(spec.key)
+            lookup_key = f"{spec.key}@{op.timeframe}" if isinstance(op, IndicatorOperand) and op.timeframe else spec.key
+            snap = snapshots.get(lookup_key)
             if snap is None or snap.status != "READY" or snap.value is None:
-                warming_up.append(spec.key)
-                return None, None, None, spec.key
-            collected_values[spec.key] = round(snap.value, 4)
-            return snap.value, snap.previous_value, snap.history, spec.key
+                warming_up.append(lookup_key)
+                return None, None, None, lookup_key
+            collected_values[lookup_key] = round(snap.value, 4)
+            return snap.value, snap.previous_value, snap.history, lookup_key
 
         def eval_node(node: ExpressionNode, path: str) -> tuple[bool | None, str]:
             if isinstance(node, GroupExpr):

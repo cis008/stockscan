@@ -59,12 +59,13 @@ async def fetch_yahoo_nse_bars(
         "10y": 3653,
         "max": 7305,
     }
-    if timeframe == "1d" and effective_range in daily_days_map:
+    yf_interval = "1wk" if timeframe == "1w" else timeframe
+    if timeframe in ("1d", "1w") and effective_range in daily_days_map:
         p2 = int(time.time())
         p1 = p2 - daily_days_map[effective_range] * 86400
-        params: dict[str, str | int] = {"interval": "1d", "period1": p1, "period2": p2}
+        params: dict[str, str | int] = {"interval": yf_interval, "period1": p1, "period2": p2}
     else:
-        params = {"interval": timeframe, "range": effective_range}
+        params = {"interval": yf_interval, "range": effective_range}
     headers = {"User-Agent": "Mozilla/5.0"}
 
     async with httpx.AsyncClient(timeout=12.0) as client:
@@ -88,7 +89,13 @@ async def fetch_yahoo_nse_bars(
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
 
-    step = timedelta(days=1) if timeframe == "1d" else timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
+    step = (
+        timedelta(days=7)
+        if timeframe == "1w"
+        else timedelta(days=1)
+        if timeframe == "1d"
+        else timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
+    )
     bars: list[OHLCVBar] = []
     seen_starts: set[datetime] = set()
 
@@ -100,7 +107,7 @@ async def fetch_yahoo_nse_bars(
             continue
         v_raw = volumes[idx] if idx < len(volumes) and volumes[idx] is not None else 0
         dt_start = datetime.fromtimestamp(int(ts), tz=IST)
-        if timeframe == "1d":
+        if timeframe in ("1d", "1w"):
             dt_start = dt_start.replace(hour=9, minute=15, second=0, microsecond=0)
         if dt_start in seen_starts:
             continue

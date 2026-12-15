@@ -217,6 +217,7 @@ export function BacktestPanel({ scan, selectedInstrumentId }: BacktestPanelProps
             <span>Timeframe</span>
             <select value={timeframe} onChange={(e) => setTimeframe(e.target.value as Timeframe)}>
               <option value="1d">1d (Daily)</option>
+              <option value="1w">1w (Weekly)</option>
               <option value="15m">15m (up to 60d)</option>
               <option value="5m">5m (up to 60d)</option>
               <option value="1m">1m (up to 5d)</option>

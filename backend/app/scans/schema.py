@@ -36,6 +36,7 @@ class IndicatorOperand(BaseModel):
     fast_period: int = 12
     slow_period: int = 26
     signal_period: int = 9
+    timeframe: Timeframe | None = None
 
 
 class ConstantOperand(BaseModel):

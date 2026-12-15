@@ -1,4 +1,4 @@
-export type Timeframe = "1m" | "5m" | "15m" | "1d";
+export type Timeframe = "1m" | "5m" | "15m" | "1d" | "1w";
 export type EvaluationMode = "intrabar" | "candle_close";
 export type ScanStatus = "DISABLED" | "STARTING" | "ACTIVE" | "PAUSED" | "STALE" | "ERROR" | "DELETED";
 export type MatchState = "ENTERED" | "STILL_MATCHING" | "EXITED" | "RE-ENTERED" | "INVALIDATED";
@@ -9,6 +9,7 @@ export type IndicatorOperand = {
   fast_period?: number;
   slow_period?: number;
   signal_period?: number;
+  timeframe?: Timeframe;
 };
 
 export type ConstantOperand = {

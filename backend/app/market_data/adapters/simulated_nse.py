@@ -17,16 +17,24 @@ TIMEFRAME_MINUTES: dict[Timeframe, int] = {
     "5m": 5,
     "15m": 15,
     "1d": 1440,
+    "1w": 10080,
 }
 
 
 def align_ist_boundary(dt: datetime, timeframe: Timeframe) -> tuple[datetime, datetime]:
     """
     Compute [start_time, end_time) in Asia/Kolkata.
-    Intraday bars align to NSE 09:15 IST session start when on the trading day,
-    or standard minute multiples; daily bars align to 09:15..15:30 IST.
+    Intraday bars align to minute multiples; daily bars align to 09:15 IST;
+    weekly bars align to Monday 09:15 IST -> next Monday 09:15 IST.
     """
     ist_dt = dt.astimezone(IST)
+    if timeframe == "1w":
+        day_start = ist_dt.replace(hour=9, minute=15, second=0, microsecond=0)
+        if ist_dt < day_start:
+            day_start = day_start - timedelta(days=1)
+        monday = day_start - timedelta(days=day_start.weekday())
+        return monday, monday + timedelta(days=7)
+
     if timeframe == "1d":
         start = ist_dt.replace(hour=9, minute=15, second=0, microsecond=0)
         if ist_dt < start:
@@ -131,11 +139,12 @@ class SimulatedNSEAdapter(MarketDataAdapter):
         # Deterministic per-instrument/timeframe seed so historical bars are stable across calls
         local_rng = random.Random(f"{inst.token}:{timeframe}:hist")
         now_start, _ = align_ist_boundary(self._anchor_time, timeframe)
-        step_delta = (
-            timedelta(days=1)
-            if timeframe == "1d"
-            else timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
-        )
+        if timeframe == "1w":
+            step_delta = timedelta(days=7)
+        elif timeframe == "1d":
+            step_delta = timedelta(days=1)
+        else:
+            step_delta = timedelta(minutes=TIMEFRAME_MINUTES[timeframe])
 
         # Build deterministic timestamps: skip weekends for 1d bars so 252 bars ≈ 1 trading year
         bar_starts: list[datetime] = []
